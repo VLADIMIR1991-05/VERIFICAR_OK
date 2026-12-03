@@ -10,8 +10,25 @@ const REGLAS_COLECCION = {
     anchoMaximoGavetas: { activa: true, maximo: 1000 },
     duoSinModulosAltos: { activa: true },
     luzBaseSoloEnAltos: { activa: true },
-    alturaNoEstandar: { activa: true }
+    alturaNoEstandar: { activa: true },
+    // Reglas de la guia Nomenclaturas_y_codigos_Madeval.xlsx (hojas 1, 2 y 27).
+    alturaSegunTipo: { activa: true },
+    tuboNegroSinLuz: { activa: true },
+    bajoH4De90SinGaveta: { activa: true },
+    ordenAperturaAntesDeAltura: { activa: true }
 };
+
+// Alturas estandar que admite cada tipo de modulo (hoja 1_Alturas).
+// Solo se revisan las alturas del sistema modular; las especiales (H50, H8.1) no se juzgan aqui.
+const ALTURAS_POR_TIPO = {
+    B: { nombre: "bajo", alturas: ["H1", "H2", "H3", "H4", "H886"] },
+    S: { nombre: "suspendido", alturas: ["H1", "H2", "H3"] },
+    // HE tambien existe en altos del catalogo decorativo (A45HEP16S/P-COP).
+    A: { nombre: "alto", alturas: ["H1", "H2", "H3", "H4", "H5", "H6", "H7", "HE"] },
+    X: { nombre: "auxiliar", alturas: ["HE", "H8", "H9", "H11", "H12", "H2246", "H2436"] }
+};
+// Esquineros: EB bajo, EA alto, ES suspendido, EX auxiliar.
+const TIPO_BASE_ESQUINERO = { EB: "B", EA: "A", ES: "S", EX: "X" };
 
 // Nomenclaturas que identifican cada coleccion dentro del codigo.
 const COLECCIONES_POR_NOMENCLATURA = [
@@ -93,6 +110,35 @@ function obtenerAvisosColeccion(cod, opciones = {}) {
                 const alturaCodigo = (separarCodigoPrincipalYAccesorios(codigo).principal.match(/H(E|\d+(?:[.,]\d+)?)/) || [])[0];
                 if (alturaCodigo && !ALTURAS_ESTANDAR.includes(alturaCodigo.replace(",", "."))) {
                     notas.push(`Altura ${alturaCodigo} fuera del sistema modular estandar (medida especial).`);
+                }
+            }
+
+            // Altura estandar que no corresponde al tipo (B60H6, S60H4, X60H3...).
+            // La H pegada a una gaveta (G1H26) es el alto del cajon y no se revisa.
+            if (REGLAS_COLECCION.alturaSegunTipo.activa) {
+                const tipoBase = TIPO_BASE_ESQUINERO[tipo] || tipo;
+                const regla = ALTURAS_POR_TIPO[tipoBase];
+                const alturaToken = (principal.match(/(?<!G\d(?:IN|I)?)H(E|\d+(?:[.,]\d+)?)(?![\d.,])/) || [])[0];
+                if (regla && alturaToken && ALTURAS_ESTANDAR.includes(alturaToken) && !regla.alturas.includes(alturaToken)) {
+                    avisos.push(`Altura ${alturaToken} no corresponde a un modulo ${regla.nombre}: usa ${regla.alturas.join(", ")}.`);
+                }
+            }
+
+            // TC-NE (tubo colgador negro) no puede llevar luz en el tubo (LTC).
+            if (REGLAS_COLECCION.tuboNegroSinLuz.activa && tieneTokenCodigo(codigo, "LTC") && /(^|[-+])TC-NE($|[-+])/.test(codigo)) {
+                avisos.push("Tubo colgador negro (TC-NE) no admite luz en el tubo (LTC).");
+            }
+
+            // No existen frentes H4 de 90 cm: un bajo de 90 sin H lleva gaveta (B90G1 = puertas H3 + gaveta H1).
+            if (REGLAS_COLECCION.bajoH4De90SinGaveta.activa && tipo === "B" && /^B90(?:[.,]0)?(?:P[\d.,]+)?$/.test(principal) && separarCodigoPrincipalYAccesorios(codigo).accesorios.length === 0) {
+                avisos.push("No existen frentes H4 de 90 cm: un bajo de 90 suele llevar gaveta (B90G1 = 2 puertas H3 + 1 gaveta H1).");
+            }
+
+            // Orden del codigo: la apertura (I/D) va despues del ancho y antes de profundidad/altura (B60IH3, no B60H3I).
+            if (REGLAS_COLECCION.ordenAperturaAntesDeAltura.activa && ["B", "A", "S", "X"].includes(tipo)) {
+                const desordenado = principal.match(/^[A-Z]+\d+(?:[.,]\d+)?((?:H(?:E|\d+(?:[.,]\d+)?)|P\d+(?:[.,]\d+)?)+)([ID])(?![A-Z])/);
+                if (desordenado) {
+                    avisos.push(`Orden del codigo: la apertura ${desordenado[2]} va antes de ${desordenado[1]} (ej. B60IH3).`);
                 }
             }
 
